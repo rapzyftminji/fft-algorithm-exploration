@@ -1,0 +1,1012 @@
+unit Unit2;
+
+interface
+
+uses
+  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, Vcl.Graphics,
+  Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.ComCtrls, VclTee.TeeGDIPlus,
+  VCLTee.TeEngine, VCLTee.Series, Vcl.ExtCtrls, VCLTee.TeeProcs, VCLTee.Chart,
+  Vcl.StdCtrls, Vcl.Buttons, Math, Vcl.ToolWin;
+
+type
+  TForm2 = class(TForm)
+    PageControl1: TPageControl;
+    TabSheet1: TTabSheet;
+    TabSheet2: TTabSheet;
+    RadioGroup1: TRadioGroup;
+    Button1: TButton;
+    Chart1: TChart;
+    Series1: TLineSeries;
+    RadioGroup2: TRadioGroup;
+    Button2: TButton;
+    Chart2: TChart;
+    Chart3: TChart;
+    BitBtn1: TBitBtn;
+    Button3: TButton;
+    OpenDialog1: TOpenDialog;
+    Chart4: TChart;
+    Series4: TLineSeries;
+    Chart5: TChart;
+    Chart6: TChart;
+    Series5: TLineSeries;
+    Series6: TLineSeries;
+    Button4: TButton;
+    Chart7: TChart;
+    Series7: TLineSeries;
+    Chart8: TChart;
+    Chart9: TChart;
+    StatusBar1: TStatusBar;
+    ToolBar1: TToolBar;
+    Chart10: TChart;
+    Series8: TLineSeries;
+    Series9: TLineSeries;
+    Series10: TLineSeries;
+    Series11: TLineSeries;
+    Series12: TLineSeries;
+    Button5: TButton;
+    BitBtn2: TBitBtn;
+    PageControl2: TPageControl;
+    TabSheet3: TTabSheet;
+    TabSheet4: TTabSheet;
+    Chart11: TChart;
+    Chart12: TChart;
+    Series14: TLineSeries;
+    Series15: TLineSeries;
+    Series16: TLineSeries;
+    Series2: TBarSeries;
+    Series3: TBarSeries;
+    Series13: TLineSeries;
+    Series21: TLineSeries;
+    Series22: TLineSeries;
+    ListBox1: TListBox;
+    ListBox2: TListBox;
+    ListBox3: TListBox;
+    ListBox4: TListBox;
+    Series17: TLineSeries;
+    Series18: TLineSeries;
+    Series20: TLineSeries;
+    Series19: TLineSeries;
+    procedure Button1Click(Sender: TObject);
+    procedure Button2Click(Sender: TObject);
+    procedure SegmentOneCycle(out CycleStartIdx: Integer);
+    function FindRPeak(startIndex, endIndex: Integer): Integer;
+    function GetNextPowerOf2(Value: Integer): Integer;
+    procedure Button3Click(Sender: TObject);
+    procedure Button4Click(Sender: TObject);
+    procedure Button5Click(Sender: TObject);
+    procedure CalculateSpectralMetrics(const Magnitudes: array of Extended;
+              fs: Integer; N_fft: Integer; out MPF, CF: Extended);
+  private
+    procedure CallUserFFT(Size: Integer; var InOutReal, InOutImag: array of Extended);
+  public
+  end;
+
+var
+  Form2: TForm2;
+  fs, sample_ecg: Integer;
+  Data: TextFile;
+  signal, ecg_data, time_data: array [-100000..100000] of Extended;
+  cycle_data, p_data, qrs_data, t_data: array [-10000..10000] of Extended;
+  s_real, s_imaj: Real;
+  real_fft, imaj_fft, mag_fft: array [0..15000] of Extended;
+  real_dft, imaj_dft, mag_dft: array [0..15000] of Extended;
+  real_cycle_fft, imaj_cycle_fft, mag_cycle_fft: array [0..15000] of Extended;
+  real_p_fft, imaj_p_fft, mag_p_fft: array [0..15000] of Extended;
+  real_qrs_fft, imaj_qrs_fft, mag_qrs_fft: array [0..15000] of Extended;
+  real_t_fft, imaj_t_fft, mag_t_fft: array [0..15000] of Extended;
+  ecg_data_rect, ecg_data_hann: array [-100000..100000] of Extended;
+  cycle_length: Integer;
+
+implementation
+
+{$R *.dfm}
+
+const
+  MaxFFTSize = 16384;
+var
+  panjang_fft, N: Integer;
+  xr, xi, xasalr, xasali: array[1..MaxFFTSize] of Extended;
+
+procedure fft(t: extended);
+label dua, tiga, empat;
+var
+  lim1, lim2, lim3, l, r, m, k, i, j: Integer;
+  d: Extended;
+  x1_local, x2_local, b1, b2, c1, c2, arg, sin1, cos1: Extended;
+begin
+  m := N;
+  for k := 1 to panjang_fft do
+  begin
+    xr[k] := xasalr[k];
+    xi[k] := xasali[k];
+  end;
+
+  lim1 := panjang_fft - 1;
+  lim2 := trunc(panjang_fft / 2);
+  j := 1;
+  for i := 1 to lim1 do
+  begin
+    if i > j - 1 then
+    begin
+      x1_local := xr[j];
+      x2_local := xi[j];
+      xr[j] := xr[i];
+      xi[j] := xi[i];
+      xr[i] := x1_local;
+      xi[i] := x2_local;
+    end;
+  dua:
+    l := lim2;
+  tiga:
+    if l > j - 1 then
+      goto empat;
+    j := j - l;
+    l := trunc(l / 2);
+    goto tiga;
+  empat:
+    j := j + l;
+  end;
+
+  for i := 1 to m do
+  begin
+    lim1 := 1 shl (i - 1);
+    lim2 := 1 shl (m - i);
+    for l := 1 to lim2 do
+    begin
+      for r := 1 to lim1 do
+      begin
+        lim3 := (r - 1) + (l - 1) * 2 * lim1 + 1;
+        b1 := xr[lim3];
+        b2 := xi[lim3];
+        c1 := xr[lim3 + lim1];
+        c2 := xi[lim3 + lim1];
+
+        arg := 2 * Pi * (r - 1) / (lim1 * 2);
+
+        cos1 := cos(arg);
+        sin1 := sin(arg);
+
+        x1_local := c1 * cos1 + c2 * (-t * sin1);
+        x2_local := c2 * cos1 - c1 * (-t * sin1);
+
+        xr[lim3] := b1 + x1_local;
+        xi[lim3] := b2 + x2_local;
+        xr[lim3 + lim1] := b1 - x1_local;
+        xi[lim3 + lim1] := b2 - x2_local;
+      end;
+    end;
+  end;
+
+  if t = -1.0 then
+  begin
+    d := panjang_fft;
+    for k := 1 to panjang_fft do
+    begin
+      xr[k] := xr[k] / d;
+      xi[k] := xi[k] / d;
+    end;
+  end;
+end;
+
+procedure TForm2.CallUserFFT(Size: Integer; var InOutReal, InOutImag: array of Extended);
+var
+  i: Integer;
+begin
+  panjang_fft := Size;
+  N := Trunc(Log2(Size));
+
+  for i := 0 to Size - 1 do
+  begin
+    xasalr[i + 1] := InOutReal[i];
+    xasali[i + 1] := InOutImag[i];
+  end;
+
+  fft(1.0);
+
+  for i := 0 to Size - 1 do
+  begin
+    InOutReal[i] := xr[i + 1];
+    InOutImag[i] := xi[i + 1];
+  end;
+end;
+
+procedure TForm2.Button1Click(Sender: TObject);
+var
+  sample, i: Integer;
+begin
+  fs := 256;
+  if RadioGroup1.ItemIndex = 0 then
+  begin
+    sample := 512;
+  end
+  else if RadioGroup1.ItemIndex = 1 then
+  begin
+    sample := 1024;
+  end
+  else
+  begin
+    sample := 2048;
+  end;
+
+  Series1.Clear;
+  for i := 0 to sample - 1 do
+  begin
+    signal[i] := 3 + 5 * sin(2 * pi * 0.25 * i / fs);
+    Series1.AddXY(i / fs, signal[i]);
+  end;
+end;
+
+function TForm2.GetNextPowerOf2(Value: Integer): Integer;
+var
+  PowerOf2: Integer;
+begin
+  if Value <= 0 then
+  begin
+    Result := 1;
+  end
+  else
+  begin
+    PowerOf2 := 1;
+    while PowerOf2 < Value do
+    begin
+      PowerOf2 := PowerOf2 shl 1;
+    end;
+    Result := PowerOf2;
+  end;
+end;
+
+function TForm2.FindRPeak(startIndex, endIndex: Integer): Integer;
+var
+  i, rIndex: Integer;
+  maxVal: Double;
+begin
+  startIndex := Max(0, startIndex);
+  endIndex := Min(sample_ecg - 1, endIndex);
+
+  maxVal := -1E20;
+  rIndex := startIndex;
+
+  if startIndex <= endIndex then
+  begin
+    for i := startIndex to endIndex do
+    begin
+      if ecg_data[i] > maxVal then
+      begin
+        maxVal := ecg_data[i];
+        rIndex := i;
+      end;
+    end;
+  end
+  else
+  begin
+    rIndex := startIndex;
+  end;
+
+  Result := rIndex;
+end;
+
+procedure TForm2.SegmentOneCycle(out CycleStartIdx: Integer);
+var
+  r1, i, endIdx: Integer;
+  windowBefore, windowAfter: Integer;
+begin
+  cycle_length := 0;
+  CycleStartIdx := 0;
+  if (sample_ecg <= 0) or (fs <= 0) then
+  begin
+    Exit;
+  end;
+  if sample_ecg < 3 then
+  begin
+    Exit;
+  end;
+
+  r1 := FindRPeak(sample_ecg div 10, sample_ecg * 9 div 10);
+
+  windowBefore := Round(0.3 * fs);
+  windowAfter := Round(0.6 * fs);
+
+  CycleStartIdx := Max(0, r1 - windowBefore);
+  endIdx := Min(sample_ecg - 1, r1 + windowAfter);
+
+  if CycleStartIdx <= endIdx then
+  begin
+    cycle_length := endIdx - CycleStartIdx + 1;
+
+    if cycle_length > High(cycle_data) + 1 then
+    begin
+      cycle_length := 0;
+      Exit;
+    end;
+    for i := 0 to cycle_length - 1 do
+    begin
+      cycle_data[i] := ecg_data[CycleStartIdx + i];
+    end;
+  end;
+end;
+
+procedure TForm2.Button2Click(Sender: TObject);
+var
+  k, n, sample, half_sample: Integer;
+  omega, freq, mag: Extended;
+begin
+  if RadioGroup1.ItemIndex = 0 then
+  begin
+    sample := 512;
+  end
+  else if RadioGroup1.ItemIndex = 1 then
+  begin
+    sample := 1024;
+  end
+  else
+  begin
+    sample := 2048;
+  end;
+
+  if RadioGroup2.ItemIndex = 0 then
+  begin
+    for k := 0 to sample - 1 do
+    begin
+      s_real := 0;
+      s_imaj := 0;
+      for n := 0 to sample - 1 do
+      begin
+        omega := 2 * Pi * k * n / sample;
+        s_real := s_real + signal[n] * Cos(omega);
+        s_imaj := s_imaj - signal[n] * Sin(omega);
+      end;
+      real_dft[k] := s_real;
+      imaj_dft[k] := s_imaj;
+    end;
+
+    Series2.Clear;
+    if sample > 0 then
+    begin
+      half_sample := sample div 2;
+      for k := half_sample to sample - 1 do
+      begin
+        mag := Sqrt(Sqr(real_dft[k]) + Sqr(imaj_dft[k])) / half_sample;
+        freq := (k - sample) * fs / sample;
+        Series2.AddXY(freq, mag);
+      end;
+      for k := 1 to half_sample - 1 do
+      begin
+        mag := Sqrt(Sqr(real_dft[k]) + Sqr(imaj_dft[k])) / half_sample;
+        freq := k * fs / sample;
+        Series2.AddXY(freq, mag);
+      end;
+      mag := Sqrt(Sqr(real_dft[0]) + Sqr(imaj_dft[0])) / sample;
+      Series2.AddXY(0, mag);
+    end;
+  end
+  else if RadioGroup2.ItemIndex = 1 then
+  begin
+    for k := 0 to sample - 1 do
+    begin
+      real_fft[k] := signal[k];
+      imaj_fft[k] := 0.0;
+    end;
+
+    CallUserFFT(sample, real_fft, imaj_fft);
+
+    Series3.Clear;
+    if sample > 0 then
+    begin
+      half_sample := sample div 2;
+      for k := half_sample to sample - 1 do
+      begin
+        mag := Sqrt(Sqr(real_fft[k]) + Sqr(imaj_fft[k])) / half_sample;
+        freq := (k - sample) * fs / sample;
+        Series3.AddXY(freq, mag);
+      end;
+      for k := 1 to half_sample - 1 do
+      begin
+        mag := Sqrt(Sqr(real_fft[k]) + Sqr(imaj_fft[k])) / half_sample;
+        freq := k * fs / sample;
+        Series3.AddXY(freq, mag);
+      end;
+      mag := Sqrt(Sqr(real_fft[0]) + Sqr(imaj_fft[0])) / sample;
+      Series3.AddXY(0, mag);
+    end;
+  end;
+end;
+
+procedure TForm2.Button3Click(Sender: TObject);
+var
+  i: Integer;
+  line: string;
+  columns: TArray<string>;
+  oldFormatSettings: TFormatSettings;
+  hanning_coeff: extended;
+begin
+  i := 0;
+  if OpenDialog1.Execute then
+  begin
+    AssignFile(Data, OpenDialog1.FileName);
+    Reset(Data);
+    oldFormatSettings := FormatSettings;
+    FormatSettings.DecimalSeparator := '.';
+    try
+      while not Eof(Data) do
+      begin
+        ReadLn(Data, line);
+        if line.Trim = '' then
+        begin
+          Continue;
+        end;
+        columns := line.Trim.Split([' ', #9], TStringSplitOptions.ExcludeEmpty);
+        if Length(columns) < 2 then
+        begin
+          Continue;
+        end;
+        try
+          time_data[i] := StrToFloat(columns[0], FormatSettings);
+          ecg_data[i] := StrToFloat(columns[1], FormatSettings);
+          i := i + 1;
+        except
+          on E: Exception do
+          begin
+            ShowMessage('Error parsing line: ' + line);
+          end;
+        end;
+      end;
+      sample_ecg := i;
+    finally
+      FormatSettings := oldFormatSettings;
+      CloseFile(Data);
+    end;
+  end;
+
+  Series4.Clear;
+  for i := 0 to sample_ecg - 1 do
+  begin
+    Series4.AddXY(time_data[i], ecg_data[i]);
+  end;
+
+  Series11.Clear;
+  Series12.Clear;
+  if sample_ecg > 1 then
+  begin
+    for i := 0 to sample_ecg - 1 do
+    begin
+      ecg_data_rect[i] := ecg_data[i];
+      Series11.AddXY(time_data[i], ecg_data_rect[i]);
+      hanning_coeff := 0.5 - 0.5 * Cos((2 * Pi * i) / (sample_ecg - 1));
+      ecg_data_hann[i] := ecg_data[i] * hanning_coeff;
+      Series12.AddXY(time_data[i], ecg_data_hann[i]);
+    end;
+  end;
+end;
+
+procedure TForm2.Button4Click(Sender: TObject);
+var
+  k, N_fft, cycle_start_index: Integer;
+  r_peak_in_cycle_idx: Integer;
+  max_in_cycle: Extended;
+  p_start_idx, p_end_idx, p_len: Integer;
+  qrs_start_idx, qrs_end_idx, qrs_len: Integer;
+  t_start_idx, t_end_idx, t_len: Integer;
+  N_fft_p, N_fft_qrs, N_fft_t: Integer;
+  cycle_data_hann: array[-10000..10000] of Extended;
+  mpf_val, cf_val: Extended;
+  hanning_coeff: Extended;
+begin
+  fs := 360;
+  SegmentOneCycle(cycle_start_index);
+
+  if cycle_length = 0 then
+  begin
+    Exit;
+  end;
+
+  ListBox1.Clear;
+  ListBox2.Clear;
+  ListBox3.Clear;
+  ListBox4.Clear;
+
+  ListBox1.Items.Add('Center Frequency and Mean Power Frequency (P Wave)');
+  ListBox2.Items.Add('Center Frequency and Mean Power Frequency (QRS Complex)');
+  ListBox3.Items.Add('Center Frequency and Mean Power Frequency (T Wave)');
+  ListBox4.Items.Add('Center Frequency and Mean Power Frequency (One Cycle)');
+
+  ListBox1.Items.Add('-------------------');
+  ListBox2.Items.Add('-------------------');
+  ListBox3.Items.Add('-------------------');
+  ListBox4.Items.Add('-------------------');
+
+  N_fft := GetNextPowerOf2(cycle_length);
+  for k := 0 to cycle_length - 1 do
+  begin
+    real_cycle_fft[k] := cycle_data[k];
+  end;
+  for k := cycle_length to N_fft - 1 do
+  begin
+    real_cycle_fft[k] := 0.0;
+  end;
+  for k := 0 to N_fft - 1 do
+  begin
+    imaj_cycle_fft[k] := 0.0;
+  end;
+  CallUserFFT(N_fft, real_cycle_fft, imaj_cycle_fft);
+  for k := 0 to N_fft - 1 do
+  begin
+    mag_cycle_fft[k] := Sqrt(Sqr(real_cycle_fft[k]) + Sqr(imaj_cycle_fft[k]));
+  end;
+  Series5.Clear;
+  for k := 0 to (N_fft div 2) - 1 do
+  begin
+    Series5.AddXY(k * fs / N_fft, mag_cycle_fft[k]);
+  end;
+  CalculateSpectralMetrics(mag_cycle_fft, fs, N_fft, mpf_val, cf_val);
+  ListBox4.Items.Add(Format('Raw/Rectangular -> MPF: %.2f Hz, CF: %.2f Hz', [mpf_val, cf_val]));
+
+  max_in_cycle := -1E20;
+  r_peak_in_cycle_idx := 0;
+  for k := 0 to cycle_length - 1 do
+  begin
+    if cycle_data[k] > max_in_cycle then
+    begin
+      max_in_cycle := cycle_data[k];
+      r_peak_in_cycle_idx := k;
+    end;
+  end;
+  qrs_start_idx := Max(0, r_peak_in_cycle_idx - Round(0.05 * fs));
+  qrs_end_idx := Min(cycle_length - 1, r_peak_in_cycle_idx + Round(0.07 * fs));
+  p_start_idx := Max(0, qrs_start_idx - Round(0.251 * fs));
+  p_end_idx := Max(0, qrs_start_idx + Round(0.01 * fs));
+  if p_start_idx > p_end_idx then
+  begin
+    p_start_idx := p_end_idx;
+  end;
+  t_start_idx := Min(cycle_length - 1, qrs_end_idx + Round(0.001 * fs));
+  t_end_idx := Min(cycle_length - 1, t_start_idx + Round(0.5 * fs));
+  if t_start_idx > t_end_idx then
+  begin
+    t_start_idx := t_end_idx;
+  end;
+  p_len := 0;
+  if p_end_idx >= p_start_idx then
+  begin
+    p_len := p_end_idx - p_start_idx + 1;
+  end;
+  qrs_len := 0;
+  if qrs_end_idx >= qrs_start_idx then
+  begin
+    qrs_len := qrs_end_idx - qrs_start_idx + 1;
+  end;
+  t_len := 0;
+  if t_end_idx >= t_start_idx then
+  begin
+    t_len := t_end_idx - t_start_idx + 1;
+  end;
+
+  Series6.Clear;
+  if p_len > 1 then
+  begin
+    N_fft_p := GetNextPowerOf2(p_len);
+    if N_fft_p <= High(real_p_fft) + 1 then
+    begin
+      for k := 0 to p_len - 1 do
+      begin
+        real_p_fft[k] := cycle_data[p_start_idx + k];
+      end;
+      for k := p_len to N_fft_p - 1 do
+      begin
+        real_p_fft[k] := 0.0;
+      end;
+      for k := 0 to N_fft_p - 1 do
+      begin
+        imaj_p_fft[k] := 0.0;
+      end;
+      CallUserFFT(N_fft_p, real_p_fft, imaj_p_fft);
+      for k := 0 to N_fft_p - 1 do
+      begin
+        mag_p_fft[k] := Sqrt(Sqr(real_p_fft[k]) + Sqr(imaj_p_fft[k]));
+      end;
+      for k := 0 to (N_fft_p div 2) - 1 do
+      begin
+        Series6.AddXY(k * fs / N_fft_p, mag_p_fft[k]);
+      end;
+      CalculateSpectralMetrics(mag_p_fft, fs, N_fft_p, mpf_val, cf_val);
+      ListBox1.Items.Add(Format('Raw/Rectangular -> MPF: %.2f Hz, CF: %.2f Hz', [mpf_val, cf_val]));
+    end;
+  end;
+
+  Series8.Clear;
+  if qrs_len > 1 then
+  begin
+    N_fft_qrs := GetNextPowerOf2(qrs_len);
+    if N_fft_qrs <= High(real_qrs_fft) + 1 then
+    begin
+      for k := 0 to qrs_len - 1 do
+      begin
+        real_qrs_fft[k] := cycle_data[qrs_start_idx + k];
+      end;
+      for k := qrs_len to N_fft_qrs - 1 do
+      begin
+        real_qrs_fft[k] := 0.0;
+      end;
+      for k := 0 to N_fft_qrs - 1 do
+      begin
+        imaj_qrs_fft[k] := 0.0;
+      end;
+      CallUserFFT(N_fft_qrs, real_qrs_fft, imaj_qrs_fft);
+      for k := 0 to N_fft_qrs - 1 do
+      begin
+        mag_qrs_fft[k] := Sqrt(Sqr(real_qrs_fft[k]) + Sqr(imaj_qrs_fft[k]));
+      end;
+      for k := 0 to (N_fft_qrs div 2) - 1 do
+      begin
+        Series8.AddXY(k * fs / N_fft_qrs, mag_qrs_fft[k]);
+      end;
+      CalculateSpectralMetrics(mag_qrs_fft, fs, N_fft_qrs, mpf_val, cf_val);
+      ListBox2.Items.Add(Format('Raw/Rectangular -> MPF: %.2f Hz, CF: %.2f Hz', [mpf_val, cf_val]));
+    end;
+  end;
+
+  Series9.Clear;
+  if t_len > 1 then
+  begin
+    N_fft_t := GetNextPowerOf2(t_len);
+    if N_fft_t <= High(real_t_fft) + 1 then
+    begin
+      for k := 0 to t_len - 1 do
+      begin
+        real_t_fft[k] := cycle_data[t_start_idx + k];
+      end;
+      for k := t_len to N_fft_t - 1 do
+      begin
+        real_t_fft[k] := 0.0;
+      end;
+      for k := 0 to N_fft_t - 1 do
+      begin
+        imaj_t_fft[k] := 0.0;
+      end;
+      CallUserFFT(N_fft_t, real_t_fft, imaj_t_fft);
+      for k := 0 to N_fft_t - 1 do
+      begin
+        mag_t_fft[k] := Sqrt(Sqr(real_t_fft[k]) + Sqr(imaj_t_fft[k]));
+      end;
+      for k := 0 to (N_fft_t div 2) - 1 do
+      begin
+        Series9.AddXY(k * fs / N_fft_t, mag_t_fft[k]);
+      end;
+      CalculateSpectralMetrics(mag_t_fft, fs, N_fft_t, mpf_val, cf_val);
+      ListBox3.Items.Add(Format('Raw/Rectangular -> MPF: %.2f Hz, CF: %.2f Hz', [mpf_val, cf_val]));
+    end;
+  end;
+
+  if cycle_length > 1 then
+  begin
+    for k := 0 to cycle_length - 1 do
+    begin
+      hanning_coeff := 0.5 - 0.5 * Cos((2 * Pi * k) / (cycle_length - 1));
+      cycle_data_hann[k] := cycle_data[k] * hanning_coeff;
+    end;
+  end
+  else if cycle_length = 1 then
+  begin
+    cycle_data_hann[0] := cycle_data[0];
+  end;
+
+  Series17.Clear;
+  N_fft := GetNextPowerOf2(cycle_length);
+  for k := 0 to cycle_length - 1 do
+  begin
+    real_cycle_fft[k] := cycle_data_hann[k];
+  end;
+  for k := cycle_length to N_fft - 1 do
+  begin
+    real_cycle_fft[k] := 0.0;
+  end;
+  for k := 0 to N_fft - 1 do
+  begin
+    imaj_cycle_fft[k] := 0.0;
+  end;
+  CallUserFFT(N_fft, real_cycle_fft, imaj_cycle_fft);
+  for k := 0 to N_fft - 1 do
+  begin
+    mag_cycle_fft[k] := Sqrt(Sqr(real_cycle_fft[k]) + Sqr(imaj_cycle_fft[k]));
+  end;
+  for k := 0 to (N_fft div 2) - 1 do
+  begin
+    Series17.AddXY(k * fs / N_fft, mag_cycle_fft[k]);
+  end;
+  CalculateSpectralMetrics(mag_cycle_fft, fs, N_fft, mpf_val, cf_val);
+  ListBox4.Items.Add(Format('Hanning -> MPF: %.2f Hz, CF: %.2f Hz', [mpf_val, cf_val]));
+
+  Series18.Clear;
+  if p_len > 1 then
+  begin
+    N_fft_p := GetNextPowerOf2(p_len);
+    if N_fft_p <= High(real_p_fft) + 1 then
+    begin
+      for k := 0 to p_len - 1 do
+      begin
+        real_p_fft[k] := cycle_data_hann[p_start_idx + k];
+      end;
+      for k := p_len to N_fft_p - 1 do
+      begin
+        real_p_fft[k] := 0.0;
+      end;
+      for k := 0 to N_fft_p - 1 do
+      begin
+        imaj_p_fft[k] := 0.0;
+      end;
+      CallUserFFT(N_fft_p, real_p_fft, imaj_p_fft);
+      for k := 0 to N_fft_p - 1 do
+      begin
+        mag_p_fft[k] := Sqrt(Sqr(real_p_fft[k]) + Sqr(imaj_p_fft[k]));
+      end;
+      for k := 0 to (N_fft_p div 2) - 1 do
+      begin
+        Series18.AddXY(k * fs / N_fft_p, mag_p_fft[k]);
+      end;
+      CalculateSpectralMetrics(mag_p_fft, fs, N_fft_p, mpf_val, cf_val);
+      ListBox1.Items.Add(Format('Hanning -> MPF: %.2f Hz, CF: %.2f Hz', [mpf_val, cf_val]));
+    end;
+  end;
+
+  Series20.Clear;
+  if qrs_len > 1 then
+  begin
+    N_fft_qrs := GetNextPowerOf2(qrs_len);
+    if N_fft_qrs <= High(real_qrs_fft) + 1 then
+    begin
+      for k := 0 to qrs_len - 1 do
+      begin
+        real_qrs_fft[k] := cycle_data_hann[qrs_start_idx + k];
+      end;
+      for k := qrs_len to N_fft_qrs - 1 do
+      begin
+        real_qrs_fft[k] := 0.0;
+      end;
+      for k := 0 to N_fft_qrs - 1 do
+      begin
+        imaj_qrs_fft[k] := 0.0;
+      end;
+      CallUserFFT(N_fft_qrs, real_qrs_fft, imaj_qrs_fft);
+      for k := 0 to N_fft_qrs - 1 do
+      begin
+        mag_qrs_fft[k] := Sqrt(Sqr(real_qrs_fft[k]) + Sqr(imaj_qrs_fft[k]));
+      end;
+      for k := 0 to (N_fft_qrs div 2) - 1 do
+      begin
+        Series20.AddXY(k * fs / N_fft_qrs, mag_qrs_fft[k]);
+      end;
+      CalculateSpectralMetrics(mag_qrs_fft, fs, N_fft_qrs, mpf_val, cf_val);
+      ListBox2.Items.Add(Format('Hanning -> MPF: %.2f Hz, CF: %.2f Hz', [mpf_val, cf_val]));
+    end;
+  end;
+
+  Series19.Clear;
+  if t_len > 1 then
+  begin
+    N_fft_t := GetNextPowerOf2(t_len);
+    if N_fft_t <= High(real_t_fft) + 1 then
+    begin
+      for k := 0 to t_len - 1 do
+      begin
+        real_t_fft[k] := cycle_data_hann[t_start_idx + k];
+      end;
+      for k := t_len to N_fft_t - 1 do
+      begin
+        real_t_fft[k] := 0.0;
+      end;
+      for k := 0 to N_fft_t - 1 do
+      begin
+        imaj_t_fft[k] := 0.0;
+      end;
+      CallUserFFT(N_fft_t, real_t_fft, imaj_t_fft);
+      for k := 0 to N_fft_t - 1 do
+      begin
+        mag_t_fft[k] := Sqrt(Sqr(real_t_fft[k]) + Sqr(imaj_t_fft[k]));
+      end;
+      for k := 0 to (N_fft_t div 2) - 1 do
+      begin
+        Series19.AddXY(k * fs / N_fft_t, mag_t_fft[k]);
+      end;
+      CalculateSpectralMetrics(mag_t_fft, fs, N_fft_t, mpf_val, cf_val);
+      ListBox3.Items.Add(Format('Hanning -> MPF: %.2f Hz, CF: %.2f Hz', [mpf_val, cf_val]));
+    end;
+  end;
+
+  Series14.Clear;
+  Series15.Clear;
+  Series16.Clear;
+  Series13.Clear;
+  Series21.Clear;
+  Series22.Clear;
+
+  if p_len > 0 then
+  begin
+    for k := p_start_idx to p_end_idx do
+    begin
+      Series14.AddXY(time_data[cycle_start_index + k], cycle_data[k]);
+      Series13.AddXY(time_data[cycle_start_index + k], cycle_data_hann[k]);
+    end;
+  end;
+
+  if qrs_len > 0 then
+  begin
+    for k := qrs_start_idx to qrs_end_idx do
+    begin
+      Series15.AddXY(time_data[cycle_start_index + k], cycle_data[k]);
+      Series21.AddXY(time_data[cycle_start_index + k], cycle_data_hann[k]);
+    end;
+  end;
+
+  if t_len > 0 then
+  begin
+    for k := t_start_idx to t_end_idx do
+    begin
+      Series16.AddXY(time_data[cycle_start_index + k], cycle_data[k]);
+      Series22.AddXY(time_data[cycle_start_index + k], cycle_data_hann[k]);
+    end;
+  end;
+end;
+
+procedure TForm2.Button5Click(Sender: TObject);
+var
+  k, N_fft, dummy_start_index: Integer;
+  hanning_coeff: Extended;
+  windowed_data: array [0..15000] of Extended;
+  real_hann_fft, imaj_hann_fft, mag_hann_fft: array [0..15000] of Extended;
+begin
+  fs := 360;
+  SegmentOneCycle(dummy_start_index);
+
+  if cycle_length = 0 then
+  begin
+    Exit;
+  end;
+
+  N_fft := GetNextPowerOf2(cycle_length);
+  for k := 0 to cycle_length - 1 do
+  begin
+    real_cycle_fft[k] := cycle_data[k];
+  end;
+  for k := cycle_length to N_fft - 1 do
+  begin
+    real_cycle_fft[k] := 0.0;
+  end;
+  for k := 0 to N_fft - 1 do
+  begin
+    imaj_cycle_fft[k] := 0.0;
+  end;
+
+  CallUserFFT(N_fft, real_cycle_fft, imaj_cycle_fft);
+
+  for k := 0 to N_fft - 1 do
+  begin
+    mag_cycle_fft[k] := Sqrt(Sqr(real_cycle_fft[k]) + Sqr(imaj_cycle_fft[k]));
+  end;
+
+  Series7.Clear;
+  for k := 0 to (N_fft div 2) - 1 do
+  begin
+    if N_fft > 0 then
+    begin
+      Series7.AddXY(k * fs / N_fft, mag_cycle_fft[k]);
+    end
+    else
+    begin
+      Break;
+    end;
+  end;
+
+  if cycle_length > 1 then
+  begin
+    for k := 0 to cycle_length - 1 do
+    begin
+      hanning_coeff := 0.5 - 0.5 * Cos((2 * Pi * k) / (cycle_length - 1));
+      windowed_data[k] := cycle_data[k] * hanning_coeff;
+    end;
+  end;
+
+  for k := 0 to cycle_length - 1 do
+  begin
+    real_hann_fft[k] := windowed_data[k];
+  end;
+  for k := cycle_length to N_fft - 1 do
+  begin
+    real_hann_fft[k] := 0.0;
+  end;
+  for k := 0 to N_fft - 1 do
+  begin
+    imaj_hann_fft[k] := 0.0;
+  end;
+
+  CallUserFFT(N_fft, real_hann_fft, imaj_hann_fft);
+
+  for k := 0 to N_fft - 1 do
+  begin
+    mag_hann_fft[k] := Sqrt(Sqr(real_hann_fft[k]) + Sqr(imaj_hann_fft[k]));
+  end;
+
+  Series10.Clear;
+  for k := 0 to (N_fft div 2) - 1 do
+  begin
+    if N_fft > 0 then
+    begin
+      Series10.AddXY(k * fs / N_fft, mag_hann_fft[k]);
+    end
+    else
+    begin
+      Break;
+    end;
+  end;
+end;
+
+procedure TForm2.CalculateSpectralMetrics(const Magnitudes: array of Extended;
+  fs: Integer; N_fft: Integer; out MPF, CF: Extended);
+var
+  i: Integer;
+  TotalPower, SumOfFreqPower, AccumulatedPower, TargetPower: Extended;
+  Power: array of Extended;
+  freq, f_prev, f_curr, acc_power_prev, power_needed, fraction: Extended;
+  half_N: Integer;
+begin
+  MPF := 0;
+  CF := 0;
+
+  half_N := N_fft div 2;
+  if half_N <= 1 then
+  begin
+    Exit;
+  end;
+
+  SetLength(Power, half_N);
+  for i := 0 to half_N - 1 do
+  begin
+    Power[i] := Sqr(Magnitudes[i]);
+  end;
+
+  Power[0] := 0;
+
+  TotalPower := 0;
+  for i := 1 to half_N - 1 do
+  begin
+    TotalPower := TotalPower + Power[i];
+  end;
+
+  if TotalPower < 1E-9 then
+  begin
+    Exit;
+  end;
+
+  SumOfFreqPower := 0;
+  for i := 1 to half_N - 1 do
+  begin
+    freq := i * fs / N_fft;
+    SumOfFreqPower := SumOfFreqPower + (freq * Power[i]);
+  end;
+  MPF := SumOfFreqPower / TotalPower;
+
+  TargetPower := TotalPower / 2.0;
+  AccumulatedPower := 0;
+  for i := 1 to half_N - 1 do
+  begin
+    AccumulatedPower := AccumulatedPower + Power[i];
+    if AccumulatedPower >= TargetPower then
+    begin
+      f_curr := i * fs / N_fft;
+      f_prev := (i - 1) * fs / N_fft;
+      acc_power_prev := AccumulatedPower - Power[i];
+      power_needed := TargetPower - acc_power_prev;
+
+      if Power[i] > 0 then
+      begin
+        fraction := power_needed / Power[i];
+        CF := f_prev + fraction * (f_curr - f_prev);
+      end
+      else
+      begin
+        CF := f_prev;
+      end;
+      Break;
+    end;
+  end;
+end;
+
+end.
